@@ -149,8 +149,9 @@
         '<button class="cw-act cw-hang" id="wacalls-hang" title="Encerrar">' + ICON_PHONE_OFF + "</button></div>" +
         '<audio id="wacalls-audio" autoplay></audio></div>';
     } else if (state.incoming) {
+      var incomingTitle = state.incomingTitle || "Chamada recebida";
       body =
-        '<div class="cw-b"><div class="cw-name">Chamada recebida</div>' +
+        '<div class="cw-b"><div class="cw-name">' + esc(incomingTitle) + "</div>" +
         '<div class="cw-sub">' + esc(state.phone) + "</div>" +
         '<div class="cw-st" id="wacalls-st">Tocando…</div>' +
         '<div class="cw-row"><button class="cw-act cw-call" id="wacalls-answer" title="Atender">' + ICON_PHONE + "</button>" +
@@ -274,8 +275,17 @@
     if (msg.type === "incoming") {
       if (call) return; // já em chamada
       if (incoming && incoming.callId === msg.id) return; // já tocando esta chamada
-      incoming = { sessionId: msg.sessionId, callId: msg.id, peer: msg.peer || "" };
-      render({ incoming: true, phone: incoming.peer });
+      incoming = {
+        sessionId: msg.sessionId,
+        callId: msg.id,
+        peer: msg.peer || "",
+        phone: msg.phone || "",
+        name: msg.name || "",
+      };
+      var enriched = !!(incoming.name || incoming.phone);
+      var displayPhone = incoming.phone || incoming.peer;
+      var incomingTitle = enriched ? (incoming.name || incoming.phone) : "Chamada recebida";
+      render({ incoming: true, phone: displayPhone, incomingTitle: incomingTitle });
       playRing();
       return;
     }
@@ -293,7 +303,10 @@
     if (!inc) return;
     incoming = null;
     stopRing();
-    render({ inCall: true, name: "Chamada recebida", phone: inc.peer, status: "Conectando…" });
+    var enriched = !!(inc.name || inc.phone);
+    var callName = enriched ? (inc.name || inc.phone) : "Chamada recebida";
+    var callPhone = inc.phone || inc.peer;
+    render({ inCall: true, name: callName, phone: callPhone, status: "Conectando…" });
     try {
       await api("/api/sessions/" + inc.sessionId + "/calls/" + inc.callId + "/accept", { method: "POST", body: {} });
       var mic = await navigator.mediaDevices.getUserMedia({ audio: true });

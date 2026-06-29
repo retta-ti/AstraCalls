@@ -2,6 +2,7 @@ import { Phone } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatCallDuration } from "@/utils/format";
+import { callDisplayName } from "@/utils/call-display";
 import type { CallSummary } from "@/types/call";
 
 export const OtherCallsList = ({ calls }: { calls: CallSummary[] }) => {
@@ -17,7 +18,7 @@ export const OtherCallsList = ({ calls }: { calls: CallSummary[] }) => {
                 <Phone className="h-4 w-4" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{c.peer}</p>
+                <p className="truncate text-sm font-medium">{callDisplayName(c)}</p>
                 <p className="text-xs text-muted-foreground">{c.direction}</p>
               </div>
               <Badge variant="muted">{formatCallDuration(c.startedAt, c.status)}</Badge>

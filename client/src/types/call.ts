@@ -6,8 +6,17 @@ export type CallSummary = {
   owner: string | null;
   direction: "outbound" | "inbound";
   peer: string;
+  phone?: string;
+  name?: string;
   startedAt: number;
   status: CallStatus;
 };
 
-export type IncomingPayload = { sessionId: string; callId: string; peer: string; offeredAt: number };
+export type IncomingPayload = {
+  sessionId: string;
+  callId: string;
+  peer: string;
+  phone?: string;
+  name?: string;
+  offeredAt: number;
+};

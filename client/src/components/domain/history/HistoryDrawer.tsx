@@ -6,6 +6,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { useHistory } from "@/hooks/useHistory";
+import { callDisplayName } from "@/utils/call-display";
 
 export const HistoryDrawer = ({ sid }: { sid: string }) => {
   const [open, setOpen] = useState(false);
@@ -31,7 +32,7 @@ export const HistoryDrawer = ({ sid }: { sid: string }) => {
             <ul className="space-y-2">
               {rows.map((r) => (
                 <li key={r.callId} className="rounded-lg border p-3">
-                  <p className="font-medium">{r.peer}</p>
+                  <p className="font-medium">{callDisplayName(r)}</p>
                   <p className="text-xs text-muted-foreground">
                     {r.direction} · {new Date(r.startedAt).toLocaleString()}
                   </p>

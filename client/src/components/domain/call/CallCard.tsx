@@ -9,6 +9,7 @@ import { useCalls } from "@/stores/calls";
 import { useDevices } from "@/stores/devices";
 import { useEndCall } from "@/hooks/useEndCall";
 import { formatCallDuration } from "@/utils/format";
+import { callDisplayName, callDisplayPhone } from "@/utils/call-display";
 import type { CallStatus, CallSummary } from "@/types/call";
 
 const statusVariant: Record<CallStatus, "success" | "secondary" | "muted"> = {
@@ -74,7 +75,10 @@ export const CallCard = ({ call }: { call: CallSummary }) => {
       <CardContent className="space-y-3 p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="truncate font-medium">{call.peer}</p>
+            <p className="truncate font-medium">{callDisplayName(call)}</p>
+            {call.name && call.phone ? (
+              <p className="truncate text-xs text-muted-foreground">{callDisplayPhone(call)}</p>
+            ) : null}
             <Badge variant={statusVariant[call.status]} className="mt-1">
               {formatCallDuration(call.startedAt, call.status)}
             </Badge>

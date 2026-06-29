@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"mime/multipart"
 	"net/http"
@@ -51,6 +52,8 @@ func (c ChatwootConfig) base() string {
 
 var cwHTTP = &http.Client{Timeout: 30 * time.Second}
 
+var cwLookupHTTP = &http.Client{Timeout: 2 * time.Second}
+
 // cwReq faz uma chamada JSON na Application API do Chatwoot.
 func (c ChatwootConfig) req(method, path string, body any) (map[string]any, int, error) {
 	var rdr io.Reader
@@ -90,6 +93,101 @@ func (s *Session) realPhone(jid types.JID) string {
 		return pn.User
 	}
 	return jid.User
+}
+
+// lookupContactName busca o nome do contato no Chatwoot (somente leitura).
+// Falhas (token inválido, API fora, etc.) retornam "" sem propagar erro.
+// chatID é o JID 1:1 esperado (ex.: 5511...@s.whatsapp.net) para ignorar grupos legados.
+func (c ChatwootConfig) lookupContactName(chatID, phone string, log *slog.Logger) string {
+	if !c.valid() || phone == "" {
+		return ""
+	}
+	req, err := http.NewRequest(http.MethodGet, c.base()+"/contacts/search?q="+phone, nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("api_access_token", c.AccountToken)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := cwLookupHTTP.Do(req)
+	if err != nil {
+		if log != nil {
+			log.Warn("chatwoot: contact name lookup failed", "err", err)
+		}
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		if log != nil {
+			log.Warn("chatwoot: contact name lookup failed", "code", resp.StatusCode)
+		}
+		return ""
+	}
+	data, _ := io.ReadAll(resp.Body)
+	var out map[string]any
+	if json.Unmarshal(data, &out) != nil {
+		return ""
+	}
+	for _, it := range asList(out["payload"]) {
+		m := asMap(it)
+		if id := asInt(m["id"]); id != 0 {
+			ident := asStr(m["identifier"])
+			attr := ""
+			if ca := asMap(m["custom_attributes"]); ca != nil {
+				attr = asStr(ca[cwChatIDAttr])
+			}
+			if isGroupChatID(ident) && ident != chatID {
+				continue
+			}
+			if isGroupChatID(attr) && attr != chatID {
+				continue
+			}
+			if isGroupChatID(chatID) && ident != chatID && attr != chatID {
+				continue
+			}
+			if name := strings.TrimSpace(asStr(m["name"])); name != "" {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
+// phoneImprovesPeer indica se o PN resolvido é melhor que exibir o JID bruto.
+func phoneImprovesPeer(peerJid, phone string) bool {
+	if phone == "" {
+		return false
+	}
+	jid, err := types.ParseJID(peerJid)
+	if err != nil {
+		return phone != peerJid
+	}
+	if jid.Server == types.DefaultUserServer {
+		return phone != peerJid
+	}
+	return phone != jid.User
+}
+
+// resolveCallerDisplay resolve telefone PN e nome para exibição em chamadas recebidas.
+func (s *Session) resolveCallerDisplay(peerJid string) (phone, name string) {
+	jid, err := types.ParseJID(peerJid)
+	if err != nil {
+		return "", ""
+	}
+	resolved := s.realPhone(jid)
+	if resolved == "" {
+		resolved = jid.User
+	}
+	if phoneImprovesPeer(peerJid, resolved) {
+		phone = resolved
+	}
+	if phone != "" {
+		cfg := s.getChatwoot()
+		if cfg.valid() {
+			chatID := phone + "@" + types.DefaultUserServer
+			name = cfg.lookupContactName(chatID, phone, s.log)
+		}
+	}
+	return phone, name
 }
 
 func (s *Session) chatwootPushIncoming(evt *events.Message) {

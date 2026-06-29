@@ -22,6 +22,8 @@ type CallRecord struct {
 	Owner     *string    `json:"owner"`
 	Direction string     `json:"direction"`
 	Peer      string     `json:"peer"`
+	Phone     string     `json:"phone,omitempty"`
+	Name      string     `json:"name,omitempty"`
 	StartedAt int64      `json:"startedAt"`
 	Status    CallStatus `json:"status"`
 	EndedAt   *int64     `json:"endedAt,omitempty"`
@@ -108,16 +110,27 @@ func (b *Broker) emitSessionQR(sessionID, qr string) {
 	b.broadcast(map[string]any{"type": "session-qr", "sessionId": sessionID, "qr": qr})
 }
 
+func callStatusPayload(r CallRecord) map[string]any {
+	m := map[string]any{
+		"type": "call-status", "sessionId": r.SessionID, "id": r.CallID, "owner": r.Owner,
+		"status": r.Status, "peer": r.Peer, "startedAt": r.StartedAt,
+	}
+	if r.Phone != "" {
+		m["phone"] = r.Phone
+	}
+	if r.Name != "" {
+		m["name"] = r.Name
+	}
+	return m
+}
+
 func (b *Broker) upsertCall(r CallRecord) {
 	b.mu.Lock()
 	cp := r
 	b.calls[r.CallID] = &cp
 	b.mu.Unlock()
 	b.broadcastCallList()
-	b.broadcast(map[string]any{
-		"type": "call-status", "sessionId": r.SessionID, "id": r.CallID, "owner": r.Owner,
-		"status": r.Status, "peer": r.Peer, "startedAt": r.StartedAt,
-	})
+	b.broadcast(callStatusPayload(r))
 }
 
 func (b *Broker) getCall(id string) (*CallRecord, bool) {
@@ -193,10 +206,17 @@ func (b *Broker) broadcastCallList() {
 	b.broadcast(map[string]any{"type": "call-list", "calls": list})
 }
 
-func (b *Broker) emitIncoming(sessionID, id, peer string) {
-	b.broadcast(map[string]any{
+func (b *Broker) emitIncoming(sessionID, id, peer, phone, name string) {
+	ev := map[string]any{
 		"type": "incoming", "sessionId": sessionID, "id": id, "peer": peer, "offeredAt": time.Now().UnixMilli(),
-	})
+	}
+	if phone != "" {
+		ev["phone"] = phone
+	}
+	if name != "" {
+		ev["name"] = name
+	}
+	b.broadcast(ev)
 }
 
 func (b *Broker) emitIncomingClaimed(sessionID, id, owner string) {

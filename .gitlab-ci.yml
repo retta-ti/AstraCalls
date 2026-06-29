@@ -1,0 +1,84 @@
+stages:
+  - deploy
+
+# Produção: variáveis sensíveis ficam no GitLab CI/CD, não no repositório.
+# Imagem wacalls: build local no VPS (docker compose build), sem pull do Docker Hub.
+#
+# Settings → CI/CD → Variables:
+#   ENV_FILE_CONTENT  (Type: File, Protected, Masked)
+#     Conteúdo completo do .env de produção. O job grava em .env antes do compose.
+#     Variáveis obrigatórias: POSTGRES_PASSWORD, WACALLS_API_KEY
+#     Opcionais: WACALLS_PUBLIC_IP, WACALLS_UDP_PORT, WACALLS_MAX_CALLS, WACALLS_PG_NAMESPACE
+#
+# Ver .env.example (seção Produção) para o modelo.
+
+variables:
+  GIT_STRATEGY: fetch
+  PUBLIC_HOST: wa-call.fluxachat.com.br
+
+.deploy_base:
+  stage: deploy
+  tags:
+    - vps-docker-interno-demander
+  when: manual
+  environment:
+    name: production
+    url: https://wa-call.fluxachat.com.br
+  before_script:
+    - echo "Preparando ambiente WaCalls..."
+    - docker network create fluxa_external || true
+    - mkdir -p /opt/docker/volumes/fluxachat/wacalls/config
+    - mkdir -p /opt/docker/volumes/fluxachat/wacalls/postgresql
+    - |
+      set -eo pipefail
+
+      WACALLS_ENV_DEST="/opt/docker/volumes/fluxachat/wacalls/config/.env"
+
+      if [ -z "${ENV_FILE_CONTENT:-}" ]; then
+        echo "Erro: ENV_FILE_CONTENT não definida ou vazia." >&2
+        echo "Configure em GitLab → Settings → CI/CD → Variables:" >&2
+        echo "  Nome: ENV_FILE_CONTENT | Type: File | Protected | Masked" >&2
+        echo "Conteúdo: .env de produção (POSTGRES_PASSWORD, WACALLS_API_KEY, …)." >&2
+        echo "Ver .env.example (seção Produção)." >&2
+        exit 1
+      fi
+
+      if [ -f "$ENV_FILE_CONTENT" ]; then
+        cp "$ENV_FILE_CONTENT" "$WACALLS_ENV_DEST"
+      else
+        printf '%s\n' "$ENV_FILE_CONTENT" > "$WACALLS_ENV_DEST"
+      fi
+
+      cp "$WACALLS_ENV_DEST" .env
+
+      for key in POSTGRES_PASSWORD WACALLS_API_KEY; do
+        if ! grep -qE "^${key}=.+$" "$WACALLS_ENV_DEST"; then
+          echo "Erro: ${key} ausente ou vazio em ENV_FILE_CONTENT." >&2
+          exit 1
+        fi
+      done
+
+      echo "Arquivo .env validado ($(wc -l < "$WACALLS_ENV_DEST" | tr -d ' ') linhas)."
+
+deploy_env_only:
+  extends: .deploy_base
+  script:
+    - echo "Recriando apenas o serviço wacalls (variáveis atualizadas)..."
+    - docker compose -f docker-compose.prod.yml up -d --force-recreate wacalls
+    - echo "Variáveis atualizadas com sucesso."
+
+deploy_full:
+  extends: .deploy_base
+  script:
+    - echo "Publicando WaCalls em https://${PUBLIC_HOST}..."
+
+    - docker compose -f docker-compose.prod.yml build --pull wacalls
+    - docker compose -f docker-compose.prod.yml down || true
+    - docker compose -f docker-compose.prod.yml up -d --remove-orphans --force-recreate
+
+    - echo "Aguardando Postgres iniciar..."
+    - sleep 10
+
+    - docker image prune -f
+
+    - echo "Deploy completo finalizado com sucesso."

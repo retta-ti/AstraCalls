@@ -1,0 +1,74 @@
+# Ambiente local — http://localhost:8098 (padrão)
+#
+# Uso:
+#   cp .env.example .env
+#   docker compose -f docker-compose.local.yml build
+#   docker compose -f docker-compose.local.yml up -d
+#
+# Postgres exposto em localhost:5433 (opcional, para inspeção).
+# WACALLS_API_KEY vazio = sem autenticação (apenas para desenvolvimento).
+
+name: fluxachat_wacalls_local
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: 50m
+    max-file: "5"
+
+services:
+  postgres:
+    container_name: fluxachat_wacalls_postgres_local
+    logging: *default-logging
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wacalls
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wacalls}
+      POSTGRES_DB: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - wacalls_pg_data_local:/var/lib/postgresql/data
+    networks:
+      - wacalls_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wacalls -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  wacalls:
+    container_name: fluxachat_wacalls_local
+    logging: *default-logging
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: fluxachat-astracalls:local
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["-addr", ":8080", "-static", "/app/client/dist", "-debug"]
+    environment:
+      WACALLS_PUBLIC_IP: ${WACALLS_PUBLIC_IP:-}
+      WACALLS_UDP_PORT: ${WACALLS_UDP_PORT:-50000}
+      WACALLS_MAX_CALLS: ${WACALLS_MAX_CALLS:-8}
+      WACALLS_API_KEY: ${WACALLS_API_KEY:-}
+      WACALLS_PG_URL: postgres://wacalls:${POSTGRES_PASSWORD:-wacalls}@postgres:5432/postgres?sslmode=disable
+      WACALLS_PG_NAMESPACE: wacalls
+    ports:
+      - "${WACALLS_HTTP_PORT:-8098}:8080"
+      - "${WACALLS_UDP_PORT:-50000}:${WACALLS_UDP_PORT:-50000}/udp"
+      - "${WACALLS_UDP_PORT:-50000}:${WACALLS_UDP_PORT:-50000}/tcp"
+    networks:
+      - wacalls_internal
+
+networks:
+  wacalls_internal:
+    name: fluxachat_wacalls_local_internal
+
+volumes:
+  wacalls_pg_data_local:
+    name: fluxachat_wacalls_pg_data_local

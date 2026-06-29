@@ -14,7 +14,7 @@ Mídia VoIP nativa, multi-conta (multi-sessão), API de mensagens, webhooks, int
 [![Docker](https://img.shields.io/badge/Docker-Swarm-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/engine/swarm/)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](#-licença)
 
-[Visão Geral](#-visão-geral) · [Novidades](#-o-que-o-astracalls-adiciona) · [Arquitetura](#-arquitetura) · [Início Rápido](#-início-rápido) · [Deploy](#-deploy-em-produção-docker-swarm--traefik) · [API](#-api) · [Suporte](#️-suporte-profissional)
+[Visão Geral](#-visão-geral) · [Novidades](#-o-que-o-astracalls-adiciona) · [Arquitetura](#-arquitetura) · [Início Rápido](#-início-rápido) · [Deploy](#-deploy-fluxachat) · [API](#-api) · [Suporte](#️-suporte-profissional)
 
 </div>
 
@@ -100,10 +100,10 @@ pública, o que derruba o WebRTC padrão. O `bridge.go` agora configura
 quando o UDP não passa. Gated por `WACALLS_PUBLIC_IP` (aceita `auto` para auto-detecção) e
 `WACALLS_UDP_PORT`.
 
-### 🐳 Deploy em Docker Swarm + Traefik (HTTPS)
-Stack pronta com Postgres dedicado, rede de host para a mídia enxergar a interface real,
-proxy `socat` com labels do Traefik para publicar em HTTPS e imagem versionada no Docker
-Hub. Detalhes em [Deploy](#-deploy-em-produção-docker-swarm--traefik).
+### 🐳 Deploy FluxaChat (Docker Compose + GitLab CI)
+Stack de produção com Postgres dedicado, rede de host para WebRTC, proxy `socat` na rede
+`fluxa_external` (Cloudflare Tunnel) e **build da imagem no VPS** a partir do `Dockerfile`
+deste repositório. Detalhes em [Deploy](#-deploy-fluxachat).
 
 ### ⚡ UX e robustez
 Envio do `offer`/`accept` assíncrono (a UI não trava mais até 15s no timeout do ack),
@@ -166,12 +166,16 @@ IP público.
 ## ⚙️ Início Rápido
 
 ```bash
-git clone https://github.com/AstraOnlineWeb/AstraCalls.git
-cd AstraCalls
+git clone https://gitlab.retta.com.br/infra/fluxachat/fluxachat-astracalls.git
+cd fluxachat-astracalls
 
 go mod download                 # dependências Go
 cd client && npm install && cd ..   # dependências do cliente React
 ```
+
+> **Fork upstream:** para incorporar atualizações do [AstraCalls no GitHub](https://github.com/AstraOnlineWeb/AstraCalls):
+> `git remote add github https://github.com/AstraOnlineWeb/AstraCalls.git` (se ainda não existir),
+> depois `git fetch github && git merge github/main`.
 
 ### Rodar (somente sinalização — sem compilador C; pareia e chama, sem áudio)
 
@@ -218,28 +222,40 @@ npm run dev      # Vite na :5173, faz proxy de /api → http://localhost:8080
 
 ---
 
-## 🐳 Deploy em produção (Docker Swarm + Traefik)
+## 🐳 Deploy FluxaChat
+
+Repositório de produção: [fluxachat-astracalls](https://gitlab.retta.com.br/infra/fluxachat/fluxachat-astracalls).
+
+### Local (Docker Compose)
 
 ```bash
-# imagem oficial publicada no Docker Hub:
-#   astraonline/wacalls:develop
-# para usar direto, basta referenciá-la na stack (PullImage).
+cp .env.example .env
+docker compose -f docker-compose.local.yml build
+docker compose -f docker-compose.local.yml up -d
+# http://localhost:8098
+```
 
-# para buildar a sua própria a partir do código:
-docker build -t astraonline/wacalls:develop .
-docker push astraonline/wacalls:develop
+### Produção (GitLab CI → VPS)
 
-# deploy da stack (Postgres + servidor em rede de host + proxy Traefik)
-docker stack deploy -c astracalls-stack.yml astracalls
+Deploy manual via pipeline (`.gitlab-ci.yml`):
+
+- **`deploy_full`** — rebuild da imagem + sobe todos os serviços (use após mudanças de código)
+- **`deploy_env_only`** — recria só o `wacalls` com variáveis novas (sem rebuild)
+
+Variáveis de produção: GitLab → Settings → CI/CD → `ENV_FILE_CONTENT` (File). Ver `.env.example`.
+
+```bash
+# build manual no VPS (equivalente ao que o CI faz):
+docker compose -f docker-compose.prod.yml build --pull wacalls
+docker compose -f docker-compose.prod.yml up -d
 ```
 
 Notas de produção:
 - O servidor roda em **rede de host** para a mídia WebRTC enxergar a interface real.
-- Um serviço **socat** com labels do Traefik publica o HTTP em **HTTPS** (necessário porque
-  `getUserMedia` só funciona em contexto seguro).
-- O **PostgreSQL** dedicado escuta apenas em `127.0.0.1` (não exposto à internet).
+- O **proxy socat** na rede `fluxa_external` recebe o tráfego do Cloudflare Tunnel em HTTPS.
+- O **PostgreSQL** dedicado escuta apenas em `127.0.0.1:5433` (não exposto à internet).
 - Defina `WACALLS_PUBLIC_IP=auto`, `WACALLS_UDP_PORT`, `WACALLS_PG_URL` e uma
-  `WACALLS_API_KEY` forte nas variáveis da stack.
+  `WACALLS_API_KEY` forte nas variáveis de produção.
 
 ---
 

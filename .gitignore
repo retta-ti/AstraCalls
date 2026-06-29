@@ -37,6 +37,11 @@ Thumbs.db
 !native/
 !native/*.dll
 
+# Environment (keep examples)
+.env
+.env.*
+!.env.example
+
 # AstraCalls: artefatos de build/bancada (não versionar)
 *.log
 /wacalls

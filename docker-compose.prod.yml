@@ -1,0 +1,69 @@
+# Produção — https://wa-call.fluxachat.com.br
+#
+# Arquitetura (AstraCalls):
+#   - wacalls + postgres em network_mode: host (WebRTC enxerga a interface real)
+#   - postgres escuta somente em 127.0.0.1:5433
+#   - postgres persiste em /opt/docker/volumes/fluxachat/wacalls/postgresql
+#   - HTTPS via Cloudflare Tunnel (rede fluxa_external) → http://fluxachat_wacalls_proxy:8080
+#   - proxy socat encaminha para wacalls em host (127.0.0.1:8080 via host.docker.internal)
+#
+# Deploy via GitLab Runner (.gitlab-ci.yml).
+# Variáveis de produção: GitLab CI/CD → ENV_FILE_CONTENT (File), não versionar .env.
+# Imagem: build local no VPS a partir do Dockerfile deste repositório.
+
+name: fluxachat_wacalls
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: 50m
+    max-file: "10"
+
+services:
+  wacalls:
+    container_name: fluxachat_wacalls
+    logging: *default-logging
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: fluxachat-astracalls:local
+    restart: always
+    network_mode: host
+    command: ["-addr", ":8080", "-static", "/app/client/dist"]
+    environment:
+      WACALLS_PUBLIC_IP: ${WACALLS_PUBLIC_IP:-auto}
+      WACALLS_UDP_PORT: ${WACALLS_UDP_PORT:-50000}
+      WACALLS_MAX_CALLS: ${WACALLS_MAX_CALLS:-8}
+      WACALLS_API_KEY: ${WACALLS_API_KEY:?Defina WACALLS_API_KEY no .env}
+      WACALLS_PG_URL: postgres://wacalls:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@127.0.0.1:5433/postgres?sslmode=disable
+      WACALLS_PG_NAMESPACE: ${WACALLS_PG_NAMESPACE:-wacalls}
+
+  postgres:
+    container_name: fluxachat_wacalls_postgres
+    logging: *default-logging
+    image: postgres:16-alpine
+    restart: always
+    network_mode: host
+    command: ["postgres", "-c", "port=5433", "-c", "listen_addresses=127.0.0.1"]
+    environment:
+      POSTGRES_USER: wacalls
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: postgres
+    volumes:
+      - /opt/docker/volumes/fluxachat/wacalls/postgresql:/var/lib/postgresql/data
+
+  proxy:
+    container_name: fluxachat_wacalls_proxy
+    logging: *default-logging
+    image: alpine/socat
+    restart: always
+    command: "TCP4-LISTEN:8080,fork,reuseaddr TCP4:host.docker.internal:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - fluxa_external
+
+networks:
+  fluxa_external:
+    external: true
+    name: fluxa_external
